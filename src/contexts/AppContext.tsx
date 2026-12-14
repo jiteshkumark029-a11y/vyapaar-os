@@ -39,6 +39,7 @@ import {
   testConnection,
 } from '../lib/firebase';
 import { APP_OWNER_EMAIL, todayISO } from '../lib/i18n';
+import { compressLogoImage } from '../lib/imageUtils';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
 import {
   AuditLog,
@@ -121,6 +122,7 @@ interface AppContextValue {
   deleteProduct: (productId: string) => Promise<void>;
   adjustStock: (productId: string, type: 'in' | 'out', qty: number, reason: string) => Promise<void>;
   saveCustomer: (data: Partial<Customer>, existingId?: string) => Promise<string>;
+  deleteCustomer: (customerId: string) => Promise<void>;
   recordCustomerPayment: (
     customerId: string,
     amount: number,
@@ -136,6 +138,7 @@ interface AppContextValue {
     source?: 'manual' | 'voice'
   ) => Promise<void>;
   saveSupplier: (data: Partial<Supplier>, existingId?: string) => Promise<string>;
+  deleteSupplier: (supplierId: string) => Promise<void>;
   recordSupplierPayment: (supplierId: string, amount: number, method: PaymentMethod, notes?: string) => Promise<void>;
   createSale: (input: {
     customerId: string;
@@ -671,7 +674,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       email: clampStr(data.email ?? activeBusiness?.email ?? user?.email ?? '', SCHEMA_LIMITS.EMAIL_MAX),
       gstin: clampStr(data.gstin ?? activeBusiness?.gstin ?? '', SCHEMA_LIMITS.GSTIN_MAX).toUpperCase(),
       upiId: clampStr(data.upiId ?? activeBusiness?.upiId ?? '', 80),
-      logoUrl: clampStr(data.logoUrl ?? activeBusiness?.logoUrl ?? '', 1000),
+      logoUrl: clampStr(data.logoUrl ?? activeBusiness?.logoUrl ?? '', 65000),
       currency: (data.currency ?? activeBusiness?.currency ?? 'INR') as Business['currency'],
       gstEnabled: data.gstEnabled ?? activeBusiness?.gstEnabled ?? true,
       defaultTaxRate: Number(data.defaultTaxRate ?? activeBusiness?.defaultTaxRate ?? 18),
@@ -720,17 +723,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const uploadBusinessLogo = async (file: File): Promise<string> => {
-    if (isDemoMode || !user) {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || '').slice(0, 990));
-        reader.readAsDataURL(file);
-      });
+    const { blob, dataUrl } = await compressLogoImage(file);
+    if (isDemoMode || !user || !isOnline) {
+      return dataUrl;
     }
-    const path = `users/${user.uid}/logos/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '')}`;
-    const storageRef = ref(storage, path);
-    await uploadBytes(storageRef, file);
-    return getDownloadURL(storageRef);
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '') || 'logo.png';
+      const path = `users/${user.uid}/logos/${Date.now()}_${safeName}`;
+      const storageRef = ref(storage, path);
+      await Promise.race([
+        uploadBytes(storageRef, blob),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Storage upload timeout')), 5000)
+        ),
+      ]);
+      const remoteUrl = await getDownloadURL(storageRef);
+      return remoteUrl || dataUrl;
+    } catch {
+      // If Firebase Storage bucket/CORS is unconfigured, fall back to compressed inline logo so it still saves cleanly in Firestore
+      return dataUrl;
+    }
   };
 
   const uploadExpenseAttachment = async (file: File): Promise<string> => {
@@ -866,12 +878,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id,
       ownerId: user?.uid || 'demo_user',
       businessId: bizId,
-      name: clampStr(data.name, SCHEMA_LIMITS.NAME_MAX),
-      phone: clampStr(data.phone || '', SCHEMA_LIMITS.PHONE_MAX),
-      email: clampStr(data.email || '', SCHEMA_LIMITS.EMAIL_MAX),
-      address: clampStr(data.address || '', SCHEMA_LIMITS.ADDRESS_MAX),
-      state: clampStr(data.state || activeBusiness.state || '', 60),
-      gstin: clampStr(data.gstin || '', SCHEMA_LIMITS.GSTIN_MAX).toUpperCase(),
+      name: clampStr(data.name ?? existing?.name, SCHEMA_LIMITS.NAME_MAX),
+      phone: clampStr(data.phone ?? existing?.phone ?? '', SCHEMA_LIMITS.PHONE_MAX),
+      email: clampStr(data.email ?? existing?.email ?? '', SCHEMA_LIMITS.EMAIL_MAX),
+      address: clampStr(data.address ?? existing?.address ?? '', SCHEMA_LIMITS.ADDRESS_MAX),
+      state: clampStr(data.state ?? existing?.state ?? activeBusiness.state ?? '', 60),
+      gstin: clampStr(data.gstin ?? existing?.gstin ?? '', SCHEMA_LIMITS.GSTIN_MAX).toUpperCase(),
       totalPurchases: existing ? existing.totalPurchases : Number(data.totalPurchases ?? 0),
       totalPaid: existing ? existing.totalPaid : Number(data.totalPaid ?? 0),
       pendingAmount: existing ? existing.pendingAmount : Number(data.pendingAmount ?? 0),
@@ -906,6 +918,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return id;
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `businesses/${bizId}/customers/${id}`);
+    }
+  };
+
+  const deleteCustomer = async (customerId: string) => {
+    if (!activeBusiness) return;
+    const bizId = activeBusiness.id;
+    if (isDemoMode) {
+      const next = customers.filter((c) => c.id !== customerId);
+      setCustomers(next);
+      saveDemoSnapshot({ customers: next });
+      showToast('Customer deleted', 'info');
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, `businesses/${bizId}/customers`, customerId));
+      showToast('Customer deleted', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `businesses/${bizId}/customers/${customerId}`);
     }
   };
 
@@ -1050,11 +1080,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id,
       ownerId: user?.uid || 'demo_user',
       businessId: bizId,
-      name: clampStr(data.name, SCHEMA_LIMITS.NAME_MAX),
-      phone: clampStr(data.phone || '', SCHEMA_LIMITS.PHONE_MAX),
-      email: clampStr(data.email || '', SCHEMA_LIMITS.EMAIL_MAX),
-      address: clampStr(data.address || '', SCHEMA_LIMITS.ADDRESS_MAX),
-      gstin: clampStr(data.gstin || '', SCHEMA_LIMITS.GSTIN_MAX).toUpperCase(),
+      name: clampStr(data.name ?? existing?.name, SCHEMA_LIMITS.NAME_MAX),
+      phone: clampStr(data.phone ?? existing?.phone ?? '', SCHEMA_LIMITS.PHONE_MAX),
+      email: clampStr(data.email ?? existing?.email ?? '', SCHEMA_LIMITS.EMAIL_MAX),
+      address: clampStr(data.address ?? existing?.address ?? '', SCHEMA_LIMITS.ADDRESS_MAX),
+      gstin: clampStr(data.gstin ?? existing?.gstin ?? '', SCHEMA_LIMITS.GSTIN_MAX).toUpperCase(),
       totalPurchases: existing ? existing.totalPurchases : 0,
       totalPaid: existing ? existing.totalPaid : 0,
       pendingDues: existing ? existing.pendingDues : 0,
@@ -1086,6 +1116,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return id;
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `businesses/${bizId}/suppliers/${id}`);
+    }
+  };
+
+  const deleteSupplier = async (supplierId: string) => {
+    if (!activeBusiness) return;
+    const bizId = activeBusiness.id;
+    if (isDemoMode) {
+      const next = suppliers.filter((s) => s.id !== supplierId);
+      setSuppliers(next);
+      saveDemoSnapshot({ suppliers: next });
+      showToast('Supplier deleted', 'info');
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, `businesses/${bizId}/suppliers`, supplierId));
+      showToast('Supplier deleted', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `businesses/${bizId}/suppliers/${supplierId}`);
     }
   };
 
@@ -1711,8 +1759,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tagline: clampStr(config.tagline ?? branding.tagline, 160),
       primaryColor: clampStr(config.primaryColor ?? branding.primaryColor, 16) || '#0f766e',
       accentColor: clampStr(config.accentColor ?? branding.accentColor, 16) || '#0d9488',
-      logoUrl: clampStr(config.logoUrl ?? branding.logoUrl ?? '', 1000),
-      faviconUrl: clampStr(config.faviconUrl ?? branding.faviconUrl ?? '', 1000),
+      logoUrl: clampStr(config.logoUrl ?? branding.logoUrl ?? '', 65000),
+      faviconUrl: clampStr(config.faviconUrl ?? branding.faviconUrl ?? '', 65000),
       defaultTheme: (config.defaultTheme ?? branding.defaultTheme ?? 'light') as 'light' | 'dark',
       updatedBy: user?.email || APP_OWNER_EMAIL,
       updatedAt: serverTimestamp(),
@@ -1866,9 +1914,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteProduct,
         adjustStock,
         saveCustomer,
+        deleteCustomer,
         recordCustomerPayment,
         recordCustomerUdhaar,
         saveSupplier,
+        deleteSupplier,
         recordSupplierPayment,
         createSale,
         cancelSale,

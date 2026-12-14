@@ -83,7 +83,7 @@ service cloud.firestore {
         && isOptionalStr(data, 'email', 160)
         && isOptionalStr(data, 'gstin', 20)
         && isOptionalStr(data, 'upiId', 80)
-        && isOptionalStr(data, 'logoUrl', 1000)
+        && isOptionalStr(data, 'logoUrl', 65536)
         && data.currency in ['INR', 'USD', 'AED']
         && data.gstEnabled is bool
         && (!('defaultTaxRate' in data) || (data.defaultTaxRate is number && data.defaultTaxRate >= 0 && data.defaultTaxRate <= 100))
@@ -312,8 +312,8 @@ service cloud.firestore {
         && data.tagline is string && data.tagline.size() <= 160
         && data.primaryColor is string && data.primaryColor.size() <= 16
         && data.accentColor is string && data.accentColor.size() <= 16
-        && isOptionalStr(data, 'logoUrl', 1000)
-        && isOptionalStr(data, 'faviconUrl', 1000)
+        && isOptionalStr(data, 'logoUrl', 65536)
+        && isOptionalStr(data, 'faviconUrl', 65536)
         && data.defaultTheme in ['light', 'dark']
         && data.updatedBy is string && data.updatedBy.size() <= 160
         && data.updatedAt is timestamp;

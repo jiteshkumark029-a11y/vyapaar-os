@@ -3,12 +3,14 @@ import {
   Building2,
   Download,
   Info,
+  Loader2,
   Lock,
   Palette,
   Plus,
   Shield,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { downloadJSON } from '../lib/csvExport';
@@ -79,6 +81,8 @@ export const SettingsView: React.FC = () => {
 
   // Account delete confirm
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingBrandLogo, setUploadingBrandLogo] = useState(false);
 
   useEffect(() => {
     if (!activeBusiness) return;
@@ -103,13 +107,41 @@ export const SettingsView: React.FC = () => {
 
   const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setUploadingLogo(true);
     try {
       const url = await uploadBusinessLogo(file);
       setLogoUrl(url);
       await saveBusiness({ logoUrl: url });
-    } catch {
-      showToast('Failed to upload logo. Check Storage rules or file size (<5MB).', 'error');
+      showToast('Business logo uploaded', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to process selected logo.';
+      showToast(msg, 'error');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    setLogoUrl('');
+    await saveBusiness({ logoUrl: '' });
+  };
+
+  const handleUploadBrandLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBrandLogo(true);
+    try {
+      const url = await uploadBusinessLogo(file);
+      setBLogo(url);
+      showToast('App logo ready — click Publish Global Branding to save', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to process app logo.';
+      showToast(msg, 'error');
+    } finally {
+      setUploadingBrandLogo(false);
     }
   };
 
@@ -194,26 +226,60 @@ export const SettingsView: React.FC = () => {
           }}
           className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
         >
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={bizName}
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 rounded-xl object-contain border border-slate-200 dark:border-slate-700"
-              />
+              <div className="relative shrink-0">
+                <img
+                  src={logoUrl}
+                  alt={bizName || 'Business logo'}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-2xl object-contain bg-white p-1 border border-slate-200 dark:border-slate-700"
+                />
+                <button
+                  type="button"
+                  onClick={handleRemoveLogo}
+                  title="Remove logo"
+                  aria-label="Remove logo"
+                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center shadow hover:bg-rose-600 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ) : (
-              <div className="w-16 h-16 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+              <div className="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
                 <Building2 className="w-7 h-7" />
               </div>
             )}
-            <div>
-              <label className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 text-xs font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
-                <Upload className="w-3.5 h-3.5" />
-                Upload Business Logo
-                <input type="file" accept="image/*" onChange={handleUploadLogo} className="hidden" />
-              </label>
-              <p className="text-[11px] text-slate-500 mt-1">PNG or JPG under 5MB · Shown on PDF invoices</p>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-xs font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                  {uploadingLogo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5 text-teal-600" />
+                  )}
+                  {uploadingLogo ? 'Uploading...' : logoUrl ? 'Change Logo' : 'Upload Business Logo'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*"
+                    disabled={uploadingLogo}
+                    onChange={handleUploadLogo}
+                    className="hidden"
+                  />
+                </label>
+                {logoUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveLogo}
+                    className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                PNG, JPG, WebP or SVG · Auto-optimized for app header & PDF invoices
+              </p>
             </div>
           </div>
 
@@ -527,13 +593,41 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">App Logo URL</label>
-              <input
-                disabled={!isAppOwner}
-                value={bLogo}
-                onChange={(e) => setBLogo(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
-              />
+              <label className="block text-xs font-medium mb-1">App Logo (Upload or URL)</label>
+              <div className="flex items-center gap-2">
+                {bLogo && (
+                  <img
+                    src={bLogo}
+                    alt={bAppName}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                )}
+                <input
+                  disabled={!isAppOwner}
+                  value={bLogo}
+                  onChange={(e) => setBLogo(e.target.value)}
+                  placeholder="https://... or upload image"
+                  className="flex-1 min-w-0 min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+                />
+                {isAppOwner && (
+                  <label className="min-h-[42px] shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 text-xs font-semibold cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                    {uploadingBrandLogo ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    Upload
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*"
+                      disabled={uploadingBrandLogo}
+                      onChange={handleUploadBrandLogo}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Favicon URL</label>

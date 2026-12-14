@@ -5,8 +5,10 @@ import {
   Download,
   FileText,
   MessageSquare,
+  Pencil,
   Plus,
   Search,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -23,6 +25,7 @@ export const CustomersView: React.FC = () => {
     ledgerEntries,
     language,
     saveCustomer,
+    deleteCustomer,
     recordCustomerPayment,
     recordCustomerUdhaar,
     showToast,
@@ -36,14 +39,18 @@ export const CustomersView: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'pending' | 'overdue' | 'upcoming'>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [deletingCustomer, setDeletingCustomer] = useState<Customer | null>(null);
 
-  // Add Customer form
+  // Add / Edit Customer form
   const [cName, setCName] = useState('');
   const [cPhone, setCPhone] = useState('');
+  const [cEmail, setCEmail] = useState('');
   const [cAddress, setCAddress] = useState('');
   const [cState, setCState] = useState(activeBusiness?.state || '');
   const [cGstin, setCGstin] = useState('');
   const [cDueDate, setCDueDate] = useState('');
+  const [cNotes, setCNotes] = useState('');
 
   // Payment / Udhaar modal
   const [actionMode, setActionMode] = useState<'payment' | 'udhaar' | null>(null);
@@ -96,24 +103,66 @@ export const CustomersView: React.FC = () => {
     });
   }, [customers, filter, search, today, in7Days]);
 
-  const handleAddCustomer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cName.trim()) return;
-    const id = await saveCustomer({
-      name: cName.trim(),
-      phone: cPhone.trim(),
-      address: cAddress.trim(),
-      state: cState.trim(),
-      gstin: cGstin.trim().toUpperCase(),
-      dueDate: cDueDate,
-    });
-    if (id) setSelectedId(id);
+  const openAddCustomer = () => {
+    setEditingCustomer(null);
     setCName('');
     setCPhone('');
+    setCEmail('');
+    setCAddress('');
+    setCState(activeBusiness?.state || '');
+    setCGstin('');
+    setCDueDate('');
+    setCNotes('');
+    setShowAddCustomer(true);
+  };
+
+  const openEditCustomer = (cust: Customer) => {
+    setEditingCustomer(cust);
+    setCName(cust.name);
+    setCPhone(cust.phone || '');
+    setCEmail(cust.email || '');
+    setCAddress(cust.address || '');
+    setCState(cust.state || activeBusiness?.state || '');
+    setCGstin(cust.gstin || '');
+    setCDueDate(cust.dueDate || '');
+    setCNotes(cust.notes || '');
+    setShowAddCustomer(true);
+  };
+
+  const handleSaveCustomerForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cName.trim()) return;
+    const id = await saveCustomer(
+      {
+        name: cName.trim(),
+        phone: cPhone.trim(),
+        email: cEmail.trim(),
+        address: cAddress.trim(),
+        state: cState.trim(),
+        gstin: cGstin.trim().toUpperCase(),
+        dueDate: cDueDate,
+        notes: cNotes.trim(),
+      },
+      editingCustomer?.id
+    );
+    if (id) setSelectedId(id);
+    setEditingCustomer(null);
+    setCName('');
+    setCPhone('');
+    setCEmail('');
     setCAddress('');
     setCGstin('');
     setCDueDate('');
+    setCNotes('');
     setShowAddCustomer(false);
+  };
+
+  const handleConfirmDeleteCustomer = async () => {
+    if (!deletingCustomer) return;
+    const targetId = deletingCustomer.id;
+    await deleteCustomer(targetId);
+    if (selectedId === targetId) setSelectedId(null);
+    setDeletingCustomer(null);
   };
 
   const openWhatsAppConfirm = (cust: Customer) => {
@@ -196,7 +245,7 @@ export const CustomersView: React.FC = () => {
             Udhaar Ledger PDF
           </button>
           <button
-            onClick={() => setShowAddCustomer(true)}
+            onClick={openAddCustomer}
             className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" />
@@ -250,45 +299,79 @@ export const CustomersView: React.FC = () => {
               const isOverdue = c.pendingAmount > 0 && c.dueDate && c.dueDate < today;
               const isSelected = c.id === selectedId;
               return (
-                <button
+                <div
                   key={c.id}
                   onClick={() => setSelectedId(c.id)}
-                  className={`w-full text-left p-4 flex items-center justify-between gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedId(c.id);
+                    }
+                  }}
+                  className={`w-full text-left p-4 flex items-center justify-between gap-2.5 cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
                     isSelected ? 'bg-teal-50/70 dark:bg-teal-950/30' : ''
                   }`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                         {c.name}
                       </span>
                       {isOverdue && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 shrink-0">
                           <AlertCircle className="w-3 h-3" /> Overdue
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
                       {c.phone || 'No phone'}
                       {c.dueDate && c.pendingAmount > 0 ? ` · Due ${formatDateShort(c.dueDate)}` : ''}
                     </p>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <p
-                      className={`text-sm font-mono-num font-bold ${
-                        c.pendingAmount > 0
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-600 dark:text-emerald-400'
-                      }`}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="text-right mr-1">
+                      <p
+                        className={`text-sm font-mono-num font-bold ${
+                          c.pendingAmount > 0
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {formatCurrency(c.pendingAmount, currency)}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {c.pendingAmount > 0 ? 'Pending' : 'Settled'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditCustomer(c);
+                      }}
+                      title="Edit Customer"
+                      aria-label={`Edit ${c.name}`}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-500 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      {formatCurrency(c.pendingAmount, currency)}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      {c.pendingAmount > 0 ? 'Pending' : 'Settled'}
-                    </p>
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeletingCustomer(c);
+                      }}
+                      title="Delete Customer"
+                      aria-label={`Delete ${c.name}`}
+                      className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                </button>
+                </div>
               );
             })
           )}
@@ -314,7 +397,21 @@ export const CustomersView: React.FC = () => {
                     {selectedCustomer.address ? ` · ${selectedCustomer.address}` : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => openEditCustomer(selectedCustomer)}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => setDeletingCustomer(selectedCustomer)}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 px-3 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete
+                  </button>
                   <button
                     onClick={() => handleExportStatementPDF(selectedCustomer)}
                     className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap"
@@ -460,17 +557,25 @@ export const CustomersView: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Customer Modal */}
+      {/* Add / Edit Customer Modal */}
       {showAddCustomer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold">Add Customer</h2>
-              <button onClick={() => setShowAddCustomer(false)}>
+              <h2 className="text-base font-bold">
+                {editingCustomer ? 'Edit Customer' : 'Add Customer'}
+              </h2>
+              <button
+                onClick={() => {
+                  setShowAddCustomer(false);
+                  setEditingCustomer(null);
+                }}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleAddCustomer} className="space-y-3">
+            <form onSubmit={handleSaveCustomerForm} className="space-y-3">
               <input
                 required
                 value={cName}
@@ -482,6 +587,13 @@ export const CustomersView: React.FC = () => {
                 value={cPhone}
                 onChange={(e) => setCPhone(e.target.value)}
                 placeholder="Phone Number (for WhatsApp reminders)"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
+                type="email"
+                value={cEmail}
+                onChange={(e) => setCEmail(e.target.value)}
+                placeholder="Email (Optional)"
                 className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
               />
               <input
@@ -499,7 +611,7 @@ export const CustomersView: React.FC = () => {
                 />
                 <input
                   value={cGstin}
-                  onChange={(e) => setCGstin(e.target.value)}
+                  onChange={(e) => setCGstin(e.target.value.toUpperCase())}
                   placeholder="GSTIN (Optional)"
                   className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs font-mono-num"
                 />
@@ -513,13 +625,66 @@ export const CustomersView: React.FC = () => {
                   className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
                 />
               </div>
+              <input
+                value={cNotes}
+                onChange={(e) => setCNotes(e.target.value)}
+                placeholder="Notes (Optional)"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-xs"
+              />
               <button
                 type="submit"
-                className="w-full min-h-[44px] rounded-xl bg-teal-700 text-white text-sm font-semibold"
+                className="w-full min-h-[44px] rounded-xl bg-teal-700 text-white text-sm font-semibold hover:bg-teal-800"
               >
-                Save Customer
+                {editingCustomer ? 'Update Customer' : 'Save Customer'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Customer Confirmation Modal */}
+      {deletingCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Delete Customer?
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Are you sure you want to remove <strong>{deletingCustomer.name}</strong>?
+                </p>
+              </div>
+              <button
+                onClick={() => setDeletingCustomer(null)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {deletingCustomer.pendingAmount > 0 && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+                Note: This customer still has{' '}
+                <strong className="font-mono-num">
+                  {formatCurrency(deletingCustomer.pendingAmount, currency)}
+                </strong>{' '}
+                pending Udhaar. Past invoices and ledger history will remain preserved.
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDeletingCustomer(null)}
+                className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDeleteCustomer}
+                className="min-h-[42px] px-4 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+              >
+                Delete Customer
+              </button>
+            </div>
           </div>
         </div>
       )}

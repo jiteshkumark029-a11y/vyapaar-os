@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Plus, Search, Truck, UserPlus, X } from 'lucide-react';
+import { Download, Pencil, Plus, Search, Trash2, Truck, UserPlus, X } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { formatCurrency, formatDateShort, todayISO } from '../lib/i18n';
 import { buildPurchaseBillPDF, buildPurchasesRegisterPDF } from '../lib/pdfGenerator';
-import { PaymentMethod, Purchase, PurchaseItem } from '../types';
+import { PaymentMethod, Purchase, PurchaseItem, Supplier } from '../types';
 
 export const PurchasesView: React.FC = () => {
   const {
@@ -12,6 +12,7 @@ export const PurchasesView: React.FC = () => {
     suppliers,
     products,
     saveSupplier,
+    deleteSupplier,
     createPurchase,
     recordSupplierPayment,
     showToast,
@@ -22,13 +23,16 @@ export const PurchasesView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [showNewPurchase, setShowNewPurchase] = useState(false);
   const [showNewSupplier, setShowNewSupplier] = useState(false);
+  const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
+  const [deletingSupplier, setDeletingSupplier] = useState<Supplier | null>(null);
   const [paySupplierId, setPaySupplierId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('bank_transfer');
 
-  // New Supplier form
+  // Add / Edit Supplier form
   const [supName, setSupName] = useState('');
   const [supPhone, setSupPhone] = useState('');
+  const [supEmail, setSupEmail] = useState('');
   const [supAddress, setSupAddress] = useState('');
   const [supGstin, setSupGstin] = useState('');
 
@@ -66,21 +70,55 @@ export const PurchasesView: React.FC = () => {
     );
   }, [suppliers, search]);
 
+  const openAddSupplier = () => {
+    setEditingSupplier(null);
+    setSupName('');
+    setSupPhone('');
+    setSupEmail('');
+    setSupAddress('');
+    setSupGstin('');
+    setShowNewSupplier(true);
+  };
+
+  const openEditSupplier = (sup: Supplier) => {
+    setEditingSupplier(sup);
+    setSupName(sup.name);
+    setSupPhone(sup.phone || '');
+    setSupEmail(sup.email || '');
+    setSupAddress(sup.address || '');
+    setSupGstin(sup.gstin || '');
+    setShowNewSupplier(true);
+  };
+
   const handleSaveSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supName.trim()) return;
-    const id = await saveSupplier({
-      name: supName.trim(),
-      phone: supPhone.trim(),
-      address: supAddress.trim(),
-      gstin: supGstin.trim(),
-    });
-    if (id) setSupplierId(id);
+    const id = await saveSupplier(
+      {
+        name: supName.trim(),
+        phone: supPhone.trim(),
+        email: supEmail.trim(),
+        address: supAddress.trim(),
+        gstin: supGstin.trim().toUpperCase(),
+      },
+      editingSupplier?.id
+    );
+    if (id && !editingSupplier) setSupplierId(id);
+    setEditingSupplier(null);
     setSupName('');
     setSupPhone('');
+    setSupEmail('');
     setSupAddress('');
     setSupGstin('');
     setShowNewSupplier(false);
+  };
+
+  const handleConfirmDeleteSupplier = async () => {
+    if (!deletingSupplier) return;
+    const targetId = deletingSupplier.id;
+    await deleteSupplier(targetId);
+    if (supplierId === targetId) setSupplierId('');
+    setDeletingSupplier(null);
   };
 
   const handleCreatePurchase = async (e: React.FormEvent) => {
@@ -140,7 +178,7 @@ export const PurchasesView: React.FC = () => {
             Purchases PDF
           </button>
           <button
-            onClick={() => setShowNewSupplier(true)}
+            onClick={openAddSupplier}
             className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 text-xs font-semibold whitespace-nowrap"
           >
             <UserPlus className="w-4 h-4" />
@@ -256,6 +294,10 @@ export const PurchasesView: React.FC = () => {
             </div>
           )}
         </div>
+      ) : filteredSuppliers.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-xs text-slate-500">
+          No suppliers found.
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredSuppliers.map((sup) => (
@@ -263,11 +305,36 @@ export const PurchasesView: React.FC = () => {
               key={sup.id}
               className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
             >
-              <div>
-                <h3 className="font-semibold text-slate-900 dark:text-white">{sup.name}</h3>
-                <p className="text-xs text-slate-500">
-                  {sup.phone || 'No phone'} {sup.gstin ? `· GSTIN: ${sup.gstin}` : ''}
-                </p>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-slate-900 dark:text-white truncate">{sup.name}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {sup.phone || 'No phone'} {sup.gstin ? `· GSTIN: ${sup.gstin}` : ''}
+                  </p>
+                  {sup.address && (
+                    <p className="text-[11px] text-slate-400 mt-0.5 truncate">{sup.address}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditSupplier(sup)}
+                    title="Edit Supplier"
+                    aria-label={`Edit ${sup.name}`}
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-500 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingSupplier(sup)}
+                    title="Delete Supplier"
+                    aria-label={`Delete ${sup.name}`}
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               <div className="flex justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">Pending Payable</span>
@@ -291,13 +358,21 @@ export const PurchasesView: React.FC = () => {
         </div>
       )}
 
-      {/* Add Supplier Modal */}
+      {/* Add / Edit Supplier Modal */}
       {showNewSupplier && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold">Add Supplier</h2>
-              <button onClick={() => setShowNewSupplier(false)}>
+              <h2 className="text-base font-bold">
+                {editingSupplier ? 'Edit Supplier' : 'Add Supplier'}
+              </h2>
+              <button
+                onClick={() => {
+                  setShowNewSupplier(false);
+                  setEditingSupplier(null);
+                }}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -316,6 +391,13 @@ export const PurchasesView: React.FC = () => {
                 className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
               />
               <input
+                type="email"
+                value={supEmail}
+                onChange={(e) => setSupEmail(e.target.value)}
+                placeholder="Email (Optional)"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+              <input
                 value={supGstin}
                 onChange={(e) => setSupGstin(e.target.value.toUpperCase())}
                 placeholder="GSTIN (Optional)"
@@ -329,11 +411,58 @@ export const PurchasesView: React.FC = () => {
               />
               <button
                 type="submit"
-                className="w-full min-h-[44px] rounded-xl bg-teal-700 text-white text-sm font-semibold"
+                className="w-full min-h-[44px] rounded-xl bg-teal-700 text-white text-sm font-semibold hover:bg-teal-800"
               >
-                Save Supplier
+                {editingSupplier ? 'Update Supplier' : 'Save Supplier'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Supplier Confirmation Modal */}
+      {deletingSupplier && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Delete Supplier?
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Are you sure you want to remove <strong>{deletingSupplier.name}</strong>?
+                </p>
+              </div>
+              <button
+                onClick={() => setDeletingSupplier(null)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {deletingSupplier.pendingDues > 0 && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+                Note: You still have{' '}
+                <strong className="font-mono-num">
+                  {formatCurrency(deletingSupplier.pendingDues, currency)}
+                </strong>{' '}
+                payable to this supplier. Past purchase bills remain preserved.
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDeletingSupplier(null)}
+                className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDeleteSupplier}
+                className="min-h-[42px] px-4 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+              >
+                Delete Supplier
+              </button>
+            </div>
           </div>
         </div>
       )}
