@@ -1,0 +1,6 @@
+{
+  "name": "VyaparOS",
+  "description": "Complete Indian small business management suite for sales, purchases, expenses, customer udhaar, inventory, GST PDF invoices, voice khata, and offline-first profit analytics.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
